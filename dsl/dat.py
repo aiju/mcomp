@@ -351,10 +351,5 @@ def get_chip_definition(chip_type: str) -> Optional[ChipDefinition]:
     return CHIP_LIBRARY.get(chip_type)
 
 
-# TODO: Should we have a separate phase for elaboration (after semantic analysis)
-# that resolves all references and builds the full netlist?
-
 # TODO: Error tracking - should semantic checker build up a list of errors,
 # or raise exceptions immediately?
-
-# TODO: Do we need to track wire widths in connections and validate they match?

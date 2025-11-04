@@ -434,13 +434,6 @@ def parse_file(filename: str) -> File:
         return parse(f.read())
 
 
-# TODO: Add semantic analysis phase after parsing
-# - Check that assignments target valid lvalues (wires, outputs, not inputs/chips)
-# - Check bus index bounds
-# - Check for duplicate instance names
-# - Type checking for chip arguments
-# - Validate that forward references are eventually declared
-
 def pretty_print_ast(node: ASTNode, indent: int = 0) -> str:
     """
     Pretty-print an AST node for debugging.
