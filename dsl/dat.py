@@ -131,8 +131,8 @@ class PinDefinition:
     """
     name: str  # Logical name (e.g., "A", "B", "Y", "CLK")
     direction: PinDirection
+    width: int = 1  # Bus width for multi-bit pins (default 1)
     # TODO: Physical pin number for package? (e.g., pin 1, 2, 3...)
-    # TODO: Bus width for multi-bit pins?
 
 
 @dataclass
@@ -190,7 +190,18 @@ class ChipInstance:
 @dataclass
 class Expression:
     """Base class for expressions in the IR."""
-    pass
+
+    def width(self) -> int:
+        """
+        Calculate the bit width of this expression.
+
+        Returns:
+            Width in bits (1 for single wire, N for N-bit bus)
+
+        Raises:
+            NotImplementedError: Subclasses must implement this
+        """
+        raise NotImplementedError(f"{type(self).__name__} must implement width()")
 
 
 @dataclass
@@ -198,11 +209,36 @@ class SignalExpr(Expression):
     """Reference to a signal."""
     ref: SignalRef
 
+    def width(self) -> int:
+        """Calculate width based on signal type and indexing."""
+        base_width = self.ref.signal.type.width
+
+        if self.ref.index is None:
+            # Full signal reference
+            return base_width
+        elif isinstance(self.ref.index, SingleIndex):
+            # Single bit: always 1
+            return 1
+        elif isinstance(self.ref.index, RangeIndex):
+            # Range: msb - lsb + 1
+            return self.ref.index.width
+        else:
+            raise ValueError(f"Unknown index type: {type(self.ref.index)}")
+
 
 @dataclass
 class PinExpr(Expression):
     """Reference to a chip pin."""
     ref: PinRef
+
+    def width(self) -> int:
+        """Get width from pin definition."""
+        pin_def = self.ref.instance.chip_def.get_pin(self.ref.pin)
+        if pin_def is None:
+            raise ValueError(f"Unknown pin {self.ref.pin} on {self.ref.instance.chip_def.name}")
+
+        # Get width from pin definition (default to 1 for backward compatibility)
+        return getattr(pin_def, 'width', 1)
 
 
 @dataclass
@@ -210,11 +246,19 @@ class ConstantExpr(Expression):
     """Constant value (0 or 1)."""
     value: int
 
+    def width(self) -> int:
+        """Constants are always 1-bit."""
+        return 1
+
 
 @dataclass
 class ConcatExpr(Expression):
     """Concatenation of multiple expressions."""
     exprs: List[Expression]
+
+    def width(self) -> int:
+        """Width is sum of all sub-expression widths."""
+        return sum(e.width() for e in self.exprs)
 
 
 # Note: Underscore (unconnected pins) are represented as None in connections dict

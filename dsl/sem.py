@@ -391,6 +391,22 @@ def elaborate_connections(
             named_arg.expr, symtab, ir_signals, ir_instances
         )
 
+    # Validate pin connection widths
+    for pin_name, expr in connections.items():
+        if expr is not None:  # Skip unconnected pins (underscore)
+            pin_def = chip_def.get_pin(pin_name)
+            if pin_def is None:
+                raise SemanticError(f"Internal error: pin {pin_name} not found in {chip_def.name}")
+
+            pin_width = pin_def.width
+            expr_width = expr.width()
+
+            if pin_width != expr_width:
+                raise SemanticError(
+                    f"Width mismatch on pin '{pin_name}' of {chip_def.name}: "
+                    f"pin expects width {pin_width}, but got {expr_width}"
+                )
+
     # Note: Validation of required pins and output pin driving
     # will be handled by a separate ERC (Electrical Rule Check) pass later
 
@@ -478,12 +494,43 @@ def elaborate_expression(
 
         # Elaborate the index
         if isinstance(expr.index, parse.IndexSingle):
-            index = dat.SingleIndex(bit=expr.index.index)
-            # TODO: Validate index is within signal width
+            bit_index = expr.index.index
+
+            # Validate index is within signal width
+            if bit_index >= signal.type.width:
+                raise SemanticError(
+                    f"Index {bit_index} out of bounds for signal '{sig_name}' "
+                    f"(width {signal.type.width}). Valid indices: 0-{signal.type.width-1}"
+                )
+            if bit_index < 0:
+                raise SemanticError(
+                    f"Negative index {bit_index} not allowed for signal '{sig_name}'"
+                )
+
+            index = dat.SingleIndex(bit=bit_index)
         elif isinstance(expr.index, parse.IndexRange):
-            index = dat.RangeIndex(msb=expr.index.msb, lsb=expr.index.lsb)
-            # TODO: Validate range is within signal width
-            # TODO: Validate msb >= lsb
+            msb = expr.index.msb
+            lsb = expr.index.lsb
+
+            # Validate msb >= lsb (spec requires MSB:LSB notation)
+            if msb < lsb:
+                raise SemanticError(
+                    f"Invalid range [{msb}:{lsb}] for signal '{sig_name}': "
+                    f"MSB must be >= LSB. Did you mean [{lsb}:{msb}]?"
+                )
+
+            # Validate range is within signal width
+            if msb >= signal.type.width:
+                raise SemanticError(
+                    f"Range MSB {msb} out of bounds for signal '{sig_name}' "
+                    f"(width {signal.type.width}). Valid range: 0-{signal.type.width-1}"
+                )
+            if lsb < 0:
+                raise SemanticError(
+                    f"Range LSB {lsb} cannot be negative for signal '{sig_name}'"
+                )
+
+            index = dat.RangeIndex(msb=msb, lsb=lsb)
         else:
             raise SemanticError(f"Unknown index type: {type(expr.index)}")
 
@@ -515,7 +562,7 @@ def elaborate_assignment(
     """
     Elaborate an assignment into a Net.
 
-    TODO: Validate target is a valid lvalue (signal or signal slice)
+    Validates that target and source widths match.
     """
     # Elaborate target
     # Target should resolve to a SignalRef
@@ -529,7 +576,15 @@ def elaborate_assignment(
     # Elaborate source
     source = elaborate_expression(assign.value, symtab, ir_signals, ir_instances)
 
-    # TODO: Validate widths match
+    # Validate widths match
+    target_width = target_expr.width()
+    source_width = source.width()
+
+    if target_width != source_width:
+        raise SemanticError(
+            f"Width mismatch in assignment: target has width {target_width}, "
+            f"but source has width {source_width}"
+        )
 
     return dat.Net(target=target, source=source)
 

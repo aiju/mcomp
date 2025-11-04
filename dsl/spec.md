@@ -316,6 +316,31 @@ digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
 - Bus index bounds checking (e.g., `DATA:wire[8]` but code uses `DATA[15]`) is a semantic error, not a syntax error
 - The specification does not impose maximum limits on identifier length or number size
 
+## Width Checking
+
+The semantic analyzer validates that signal widths match in all contexts:
+
+**Bus Index Validation:**
+- Single index must be within bounds: `DATA[n]` requires `n < width`
+- Range MSB must be within bounds: `DATA[msb:lsb]` requires `msb < width`
+- Range must be well-ordered: `msb >= lsb` (MSB:LSB notation required)
+- Negative indices are not supported (syntax error)
+
+**Assignment Width Matching:**
+- Target and source must have matching widths
+- Example: `DATA:wire[8] = VALUE:wire[16]` is an error
+- Example: `BIT:wire = DATA[7:4]` is an error (1 ≠ 4)
+
+**Concatenation Widths:**
+- Concatenation width is the sum of component widths
+- Example: `A:wire, B:wire[4]` has width 5
+- Example: `A[7:4], A[3:0]` has width 8
+
+**Chip Pin Widths:**
+- Connection width must match pin width
+- Currently all standard pins are 1-bit
+- Multi-bit pins may be supported in future versions
+
 ## Future Ideas
 
 The following features may be considered for future versions:
