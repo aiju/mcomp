@@ -487,11 +487,3 @@ def pretty_print_ast(node: ASTNode, indent: int = 0) -> str:
         return f"{prefix}Underscore"
     else:
         return f"{prefix}{node.__class__.__name__}(...)"
-
-
-# TODO: Add tests
-# Example test cases to implement:
-# - Simple wire declaration: "board Test { A:wire; }"
-# - Chip instantiation: "board Test { IC1:74HC00(A, B); }"
-# - Concatenation: "board Test { Z = A, B, C; }"
-# - Bus indexing: "board Test { DATA:wire[8]; X = DATA[7:0]; }"

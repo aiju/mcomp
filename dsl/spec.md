@@ -48,6 +48,8 @@ Z = A, B, C;                              // Concatenate A, B, C and assign to Z
 (DATA[7], DATA[5], DATA[3], DATA[1])     // Concatenate non-contiguous bits
 ```
 
+In concatenation, the leftmost operand is placed in the most significant bit positions. For example, `A, B` places A in the MSB positions and B in the LSB positions.
+
 In chip instantiation, commas separate arguments, so parentheses are needed to create a concatenation:
 ```
 74HC00(A, B, C)           // Three separate arguments A, B, C

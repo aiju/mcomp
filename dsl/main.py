@@ -12,7 +12,7 @@ import argparse
 from pathlib import Path
 
 import parse
-import sem
+import board
 import verilog
 
 
@@ -28,11 +28,21 @@ def print_ast(filename: str) -> int:
 
 
 def generate_verilog(filename: str) -> int:
-    """Parse file, run semantic analysis, and generate Verilog."""
+    """Parse file, elaborate board, and generate Verilog."""
     try:
         ast = parse.parse_file(filename)
-        design = sem.check(ast)
-        verilog_code = verilog.generate_verilog(design)
+
+        # Elaborate the first board
+        # TODO: Support multiple boards
+        if not ast.boards:
+            print(f"Error: No boards found in {filename}", file=sys.stderr)
+            return 1
+
+        elaborator = board.Elaborator()
+        brd = elaborator.elaborate_board(ast.boards[0])
+
+        # Generate Verilog
+        verilog_code = verilog.generate_verilog(brd)
         print(verilog_code)
         return 0
     except Exception as e:

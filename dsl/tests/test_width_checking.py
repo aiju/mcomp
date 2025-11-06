@@ -16,7 +16,14 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import parse
-import sem
+from board import Elaborator, ElaborationError
+
+
+def elaborate(code):
+    """Helper to parse and elaborate code."""
+    ast = parse.parse(code)
+    elaborator = Elaborator()
+    return elaborator.elaborate_board(ast.boards[0])
 
 
 class TestBusIndexValidation:
@@ -31,9 +38,8 @@ class TestBusIndexValidation:
             BIT = DATA[7];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_single_index_out_of_bounds(self):
         """Test that out-of-bounds single index is rejected."""
@@ -44,9 +50,8 @@ class TestBusIndexValidation:
             BIT = DATA[8];
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Index 8 out of bounds.*width 8"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Bit index 8 out of range.*8-bit"):
+            elaborate(code)
 
     # Note: Negative indices are not supported by the grammar (syntax error, not semantic error)
     # So we don't test for negative single indices here
@@ -60,9 +65,8 @@ class TestBusIndexValidation:
             NIBBLE = DATA[7:4];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_range_index_msb_out_of_bounds(self):
         """Test that range with MSB out of bounds is rejected."""
@@ -73,9 +77,8 @@ class TestBusIndexValidation:
             RESULT = DATA[15:12];
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Range MSB 15 out of bounds.*width 8"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Bit range \[15:12\] out of range.*8-bit"):
+            elaborate(code)
 
     def test_range_index_inverted(self):
         """Test that inverted range (MSB < LSB) is rejected."""
@@ -86,9 +89,8 @@ class TestBusIndexValidation:
             RESULT = DATA[3:6];
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Invalid range.*MSB must be >= LSB"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"must be MSB:LSB.*\[3:6\]"):
+            elaborate(code)
 
     # Note: Negative LSB is not supported by the grammar (syntax error, not semantic error)
     # So we don't test for negative LSB here
@@ -102,9 +104,8 @@ class TestBusIndexValidation:
             COPY = DATA[7:0];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
 
 class TestAssignmentWidthMatching:
@@ -119,9 +120,8 @@ class TestAssignmentWidthMatching:
             A = B;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_bus_to_bus_same_width(self):
         """Test bus to bus assignment with matching width."""
@@ -132,9 +132,8 @@ class TestAssignmentWidthMatching:
             A = B;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_bus_to_bus_different_width(self):
         """Test bus to bus assignment with mismatched width."""
@@ -145,9 +144,8 @@ class TestAssignmentWidthMatching:
             A = B;
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch.*width 8.*width 16"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Width mismatch.*8 bits.*16 bits"):
+            elaborate(code)
 
     def test_single_to_bus(self):
         """Test single wire to bus assignment (should fail)."""
@@ -158,9 +156,8 @@ class TestAssignmentWidthMatching:
             A = B;
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch.*width 8.*width 1"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Width mismatch.*8 bits.*1 bit"):
+            elaborate(code)
 
     def test_bus_to_single(self):
         """Test bus to single wire assignment (should fail)."""
@@ -171,9 +168,8 @@ class TestAssignmentWidthMatching:
             A = B;
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch.*width 1.*width 8"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Width mismatch.*1 bit.*8 bits"):
+            elaborate(code)
 
     def test_range_to_matching_bus(self):
         """Test range assignment to matching width bus."""
@@ -184,9 +180,8 @@ class TestAssignmentWidthMatching:
             A = B[7:4];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_range_to_mismatched_bus(self):
         """Test range assignment to mismatched width bus."""
@@ -197,9 +192,8 @@ class TestAssignmentWidthMatching:
             A = B[7:3];
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch.*width 4.*width 5"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Width mismatch.*4 bits.*5 bits"):
+            elaborate(code)
 
 
 class TestConcatenationWidths:
@@ -215,9 +209,8 @@ class TestConcatenationWidths:
             C = A, B;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_mixed_widths(self):
         """Test concatenation of mixed width signals."""
@@ -230,9 +223,8 @@ class TestConcatenationWidths:
             D = A, B, C;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_concat_width_mismatch(self):
         """Test concatenation with mismatched target width."""
@@ -244,9 +236,8 @@ class TestConcatenationWidths:
             C = A, B;
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch.*width 3.*width 2"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"Width mismatch.*3 bits.*2 bits"):
+            elaborate(code)
 
     def test_concat_with_constants(self):
         """Test concatenation with constants."""
@@ -257,9 +248,8 @@ class TestConcatenationWidths:
             B = 1, 0, A;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_concat_with_ranges(self):
         """Test concatenation with range selections."""
@@ -272,9 +262,8 @@ class TestConcatenationWidths:
             D = B, C;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
 
 class TestChipPinWidths:
@@ -290,9 +279,8 @@ class TestChipPinWidths:
             Y = IC1:74HC00(A, B).Y;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_constant_to_pin(self):
         """Test connecting constant to pin."""
@@ -303,9 +291,8 @@ class TestChipPinWidths:
             Y = IC1:74HC00(A, 1).Y;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_pin_width_mismatch(self):
         """Test connecting bus to single-bit pin (should fail)."""
@@ -317,9 +304,8 @@ class TestChipPinWidths:
             Y = IC1:74HC00(A, B).Y;
         }
         """
-        ast = parse.parse(code)
-        with pytest.raises(sem.SemanticError, match=r"Width mismatch on pin.*expects width 1.*got 8"):
-            sem.check(ast)
+        with pytest.raises(ElaborationError, match=r"must be connected to a single bit.*got 8 bits"):
+            elaborate(code)
 
 
 class TestComplexScenarios:
@@ -339,9 +325,8 @@ class TestComplexScenarios:
             D = C;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_concat_to_pin_chain(self):
         """Test concatenation feeding into chip, then to output."""
@@ -356,9 +341,8 @@ class TestComplexScenarios:
             Y = IC2:74HC00(temp, temp).Y;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_partial_bus_extraction(self):
         """Test extracting and reassembling bus parts."""
@@ -374,9 +358,8 @@ class TestComplexScenarios:
             SWAPPED = LOW, HIGH;
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
 
 class TestEdgeCases:
@@ -391,9 +374,8 @@ class TestEdgeCases:
             B = A[0];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_zero_width_range_edge(self):
         """Test single-bit range [n:n]."""
@@ -404,9 +386,8 @@ class TestEdgeCases:
             B = A[5:5];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
 
     def test_full_width_concatenation(self):
         """Test concatenating all bits individually."""
@@ -417,6 +398,5 @@ class TestEdgeCases:
             B = A[3], A[2], A[1], A[0];
         }
         """
-        ast = parse.parse(code)
-        design = sem.check(ast)
-        assert design is not None
+        board = elaborate(code)
+        assert board is not None
