@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Set, Union
 from enum import Enum
 import parse
 from util import UnionFind
+from chip import ChipDefinition, ChipLibrary, load_standard_chips
 
 
 # ============================================================================
@@ -127,78 +128,11 @@ class Signal:
 
 
 # ============================================================================
-# Chip Instance
-# ============================================================================
-
-@dataclass
-class ChipDefinition:
-    """
-    Definition of a chip type.
-
-    Defines the pins and their order for a chip type.
-    """
-    name: str
-    pins: Dict[str, 'PinDefinition']
-    positional_pins: List[str]  # Order for positional arguments
-
-    def get_pin(self, name: str) -> Optional['PinDefinition']:
-        """Get pin definition by name."""
-        return self.pins.get(name)
-
-
-@dataclass
-class PinDefinition:
-    """Definition of a single pin (all pins are 1-bit)."""
-    name: str
-    direction: 'PinDirection'
-
-
-class PinDirection(Enum):
-    """Pin direction."""
-    INPUT = "input"
-    OUTPUT = "output"
-    BIDIR = "bidir"
-    POWER = "power"
-
-
-# ============================================================================
-# Chip Library
-# ============================================================================
-
-def build_chip_library() -> Dict[str, ChipDefinition]:
-    """
-    Build the hardcoded chip library.
-
-    Returns a dict mapping chip type names to their definitions.
-    """
-    library = {}
-
-    # 74HC00 - Quad 2-input NAND gate
-    # For simplicity, defining just one gate's logical interface
-    # TODO: Handle multi-gate packages properly
-    chip_74hc00 = ChipDefinition(
-        name="74HC00",
-        pins={
-            "A": PinDefinition("A", PinDirection.INPUT),
-            "B": PinDefinition("B", PinDirection.INPUT),
-            "Y": PinDefinition("Y", PinDirection.OUTPUT),
-        },
-        positional_pins=["A", "B", "Y"]
-    )
-    library["74HC00"] = chip_74hc00
-
-    # TODO: Add more chips (74HC04, 74HC08, 74HC32, 74HC181, etc.)
-
-    return library
-
-
-# Global chip library
-CHIP_LIBRARY = build_chip_library()
-
-
-# ============================================================================
 # Instance
 # ============================================================================
+#
+# Note: ChipDefinition and chip management have been moved to chip.py
+# We import ChipDefinition here since Instance uses it.
 
 @dataclass
 class Instance:
@@ -537,11 +471,22 @@ class Elaborator:
     - Anonymous instances get auto-generated names (e.g., _anon_0, _anon_1)
     """
 
-    def __init__(self):
-        """Initialize elaborator."""
+    def __init__(self, chip_library=None):
+        """
+        Initialize elaborator.
+
+        Args:
+            chip_library: ChipLibrary instance to use for chip lookups.
+                         If None, loads standard chip library.
+        """
         self.board: Optional[Board] = None
         self._anon_instance_counter: int = 0
         # TODO: Track source locations for error reporting?
+
+        # Use provided library or load standard one
+        if chip_library is None:
+            chip_library = load_standard_chips()
+        self.chip_library = chip_library
 
     def elaborate_board(self, board_ast: parse.Board) -> Board:
         """
@@ -665,7 +610,7 @@ class Elaborator:
         Looks up chip definition, creates instance, allocates pin nets, adds to board.
         """
         # Look up chip definition from library
-        chip_def = CHIP_LIBRARY.get(chip_name)
+        chip_def = self.chip_library.get(chip_name)
         if chip_def is None:
             raise ElaborationError(f"Unknown chip type: {chip_name}")
 
@@ -979,7 +924,7 @@ class Elaborator:
         chip_name = call.expr.name
 
         # Get chip definition
-        chip_def = CHIP_LIBRARY.get(chip_name)
+        chip_def = self.chip_library.get(chip_name)
         if chip_def is None:
             raise ElaborationError(f"Unknown chip type: {chip_name}")
 

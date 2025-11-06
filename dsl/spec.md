@@ -210,6 +210,84 @@ board HalfAdder {
 
 Note: Outputs (like `SUM` and `CARRY`) are implicitly wires and do not need a separate `:wire` declaration.
 
+## Chip Definitions
+
+Chips define reusable components with a defined interface. A chip definition uses the `chip` keyword instead of `board` and can only contain port declarations.
+
+**Basic structure with positional parameters:**
+```
+chip 74HC32(A, B, Y) {
+    A:input;
+    B:input;
+    Y:output;
+}
+```
+
+The parameter list `(A, B, Y)` defines the order for positional arguments when instantiating the chip.
+
+**Chip without positional parameters:**
+```
+chip 74HC123 {
+    CLR:input;
+    A:input;
+    B:input;
+    Q:output;
+}
+```
+
+Without a parameter list, all pins must be connected using named arguments.
+
+**Port types:**
+Chips can declare ports of any type:
+- `input` - Input pins
+- `output` - Output pins
+- `bidir` - Bidirectional pins
+
+**Restrictions:**
+- Chips can **only** contain port declarations (input, output, bidir)
+- Chips cannot contain:
+  - Internal wires
+  - Chip instances
+  - Assignments or logic
+- If a positional parameter list is provided, all names must correspond to declared pins
+- The order of declarations inside the chip body does not affect positional parameter order
+
+**Examples:**
+
+Single OR gate from 74HC32 with positional parameters:
+```
+chip 74HC32(A, B, Y) {
+    A:input;
+    B:input;
+    Y:output;
+}
+```
+
+Single D flip-flop from 74HC374 with positional parameters:
+```
+chip 74HC374(D, CLK, Q) {
+    D:input;
+    CLK:input;
+    Q:output;
+}
+```
+
+Using chips in a board:
+```
+board Example {
+    sig1:input;
+    sig2:input;
+    clk:input;
+    result:output;
+
+    // Positional arguments (uses order from chip definition)
+    temp:wire = IC1:74HC32(sig1, sig2).Y;
+
+    // Named arguments
+    result = IC2:74HC374(D=temp, CLK=clk).Q;
+}
+```
+
 ## Type System
 
 All signals are binary (high/low). Buses represent multiple binary signals.
@@ -220,9 +298,15 @@ The following EBNF grammar defines the language syntax:
 
 ```ebnf
 (* Top-level structure *)
-file = { board } ;
+file = { definition } ;
+
+definition = board | chip ;
 
 board = "board" identifier "{" { expression ";" } "}" ;
+
+chip = "chip" identifier [ "(" [ param_list ] ")" ] "{" { expression ";" } "}" ;
+
+param_list = identifier { "," identifier } ;
 
 (* Expressions - precedence encoded in grammar structure *)
 expression = assignment_expr ;
@@ -297,12 +381,15 @@ digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
 
 - Comments (`//` and `/* */`) are handled at the lexical level
 - Whitespace is ignored except where it separates tokens
-- Keywords `board`, `wire`, `input`, `output`, `bidir` are reserved and cannot be used as identifiers
+- Keywords `board`, `chip`, `wire`, `input`, `output`, `bidir` are reserved and cannot be used as identifiers
 - In `argument_list`, commas separate arguments (not concatenation); use parentheses for concatenated arguments, e.g., `74HC00((A, B, C), D)`
 - The grammar allows many syntactically valid but semantically invalid constructs. These are rejected during semantic analysis for better error messages:
   - Assignments to non-wires: `74HC00(A, B) = C` or `A:input = B`
   - Chained assignments: `A = B = C` (parses as `A = (B = C)` but assignments have no value)
   - Invalid declarations: `A:wire(B, C)` without chip type
+  - Chip definitions can only contain port declarations (input/output/bidir), not wires, instances, or assignments
+  - Chip parameter lists must reference pins declared in the chip body
+  - Duplicate names in chip parameter lists are not allowed
 - Nested concatenations like `((A, B), (C, D))` and `(A, B, C, D)` parse differently but are semantically equivalent
 
 **Expression Examples:**
@@ -312,6 +399,10 @@ digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
 - `A:wire = B, C;` → declaration with assignment: `(A:wire) = (B, C)`
 - `74HC00(A, B).Y` → chip call with pin access
 - `A, B:wire, C` → concatenation with declaration: `A, (B:wire), C` (only B is declared)
+
+**Chip Definition Examples:**
+- `chip 74HC32(A, B, Y) { A:input; B:input; Y:output; }` → chip with positional parameters
+- `chip 74HC123 { CLR:input; A:input; B:input; Q:output; }` → chip with no positional parameters (named only)
 
 **Semantic Checking:**
 

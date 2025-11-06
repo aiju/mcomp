@@ -27,14 +27,23 @@ class ASTNode:
 # Top-level structures
 @dataclass
 class File(ASTNode):
-    """Top-level file containing boards."""
+    """Top-level file containing boards and chips."""
     boards: List['Board']
+    chips: List['Chip']
 
 
 @dataclass
 class Board(ASTNode):
     """Board definition."""
     name: str
+    expressions: List['Expression']
+
+
+@dataclass
+class Chip(ASTNode):
+    """Chip definition."""
+    name: str
+    params: List[str]  # List of parameter names for positional arguments (empty = named-only)
     expressions: List['Expression']
 
 
@@ -183,9 +192,13 @@ class NamedArg(ASTNode):
 # ============================================================================
 
 grammar = r"""
-    start: board*
+    start: (board | chip)*
 
     board: "board" IDENTIFIER "{" (expression ";")* "}"
+
+    chip: "chip" IDENTIFIER ["(" [chip_params] ")"] "{" (expression ";")* "}"
+
+    chip_params: IDENTIFIER ("," IDENTIFIER)*
 
     // Expressions - precedence encoded in rule hierarchy
     ?expression: assignment_expr
@@ -266,12 +279,51 @@ class ASTBuilder(Transformer):
     """
 
     # Top-level structures
-    def start(self, boards):
-        return File(boards=boards)
+    def start(self, definitions):
+        boards = [d for d in definitions if isinstance(d, Board)]
+        chips = [d for d in definitions if isinstance(d, Chip)]
+        return File(boards=boards, chips=chips)
 
     @v_args(inline=True)
     def board(self, name, *expressions):
         return Board(name=name, expressions=list(expressions))
+
+    def chip(self, children):
+        """
+        Transform chip definition.
+
+        children can be:
+        - [name, expr1, expr2, ...] - no params
+        - [name, None, expr1, expr2, ...] - no params (Lark includes None for optional)
+        - [name, params_list, expr1, expr2, ...] - with params
+
+        We distinguish by checking if second element is a list (params).
+        """
+        name = children[0]
+
+        # Filter out None values that Lark may include for optional elements
+        children = [c for c in children if c is not None]
+
+        # Check if second element is params (list) or expression
+        if len(children) > 1 and isinstance(children[1], list):
+            # Has params
+            params = children[1]
+            expressions = children[2:]
+        else:
+            # No params
+            params = []
+            expressions = children[1:]
+
+        return Chip(name=name, params=params, expressions=list(expressions))
+
+    def chip_params(self, identifiers):
+        """
+        Transform chip parameter list.
+
+        Returns list of parameter name strings.
+        """
+        # identifiers are Identifier nodes, extract names
+        return [ident.name for ident in identifiers]
 
     # Types
     def type_wire(self, _):
@@ -443,11 +495,22 @@ def pretty_print_ast(node: ASTNode, indent: int = 0) -> str:
     prefix = "  " * indent
     if isinstance(node, File):
         lines = [f"{prefix}File:"]
+        for chip in node.chips:
+            lines.append(pretty_print_ast(chip, indent + 1))
         for board in node.boards:
             lines.append(pretty_print_ast(board, indent + 1))
         return "\n".join(lines)
     elif isinstance(node, Board):
         lines = [f"{prefix}Board({node.name}):"]
+        for expr in node.expressions:
+            lines.append(pretty_print_ast(expr, indent + 1))
+        return "\n".join(lines)
+    elif isinstance(node, Chip):
+        if len(node.params) == 0:
+            params_str = ""
+        else:
+            params_str = f"({', '.join(node.params)})"
+        lines = [f"{prefix}Chip({node.name}{params_str}):"]
         for expr in node.expressions:
             lines.append(pretty_print_ast(expr, indent + 1))
         return "\n".join(lines)
